@@ -1,0 +1,193 @@
+"""Apartment Finder: a shareable web app.
+
+Each friend enters their own sites and filters, clicks Search, and gets
+matching listings. Settings are saved in the page link, so bookmarking
+the page keeps them.
+
+Run locally:   streamlit run streamlit_app.py
+"""
+import time
+
+import pandas as pd
+import streamlit as st
+from bs4 import BeautifulSoup
+
+from apartment_watch import fetch_html, parse_appfolio, parse_generic
+
+AMENITIES = {
+    "Outdoor space": ["patio", "balcony", "yard", "deck", "outdoor", "porch", "garden", "rooftop"],
+    "Storage": ["storage", "walk-in closet", "walk in closet", "garage", "shed"],
+    "Parking": ["parking", "garage", "carport", "off-street", "off street", "driveway"],
+    "House": ["house", "single family", "single-family", "duplex", "cottage", "townhouse", "townhome"],
+    "Pets OK": ["pets allowed", "pet friendly", "pet-friendly", "cats ok", "dogs ok", "cats allowed", "dogs allowed"],
+    "In-unit laundry": ["in-unit laundry", "in unit laundry", "washer/dryer", "washer and dryer", "w/d in unit"],
+}
+
+DEFAULT_SITES = """https://hobanmanagement.appfolio.com/listings
+https://www.diamondapartmentspb.com/vacancies
+https://listings.cal-prop.com/RMOXtraListing/Listing
+https://showmojo.com/eaf9bf40ad/l
+https://delsolpm.com/"""
+
+st.set_page_config(page_title="Apartment Finder", page_icon="🏠", layout="wide")
+
+
+# ---------- settings saved in the link ----------
+qp = st.query_params
+
+def qp_get(key, default):
+    return qp.get(key, default)
+
+def qp_list(key, default):
+    v = qp.get(key)
+    return v.split("|") if v else default
+
+
+# ---------- scraping (cached so repeat searches are fast) ----------
+@st.cache_data(ttl=3600, show_spinner=False)
+def scrape_site(url):
+    parser = parse_appfolio if "appfolio.com" in url else parse_generic
+    html = fetch_html(url)
+    listings = parser(html, url)
+    if not listings:
+        try:  # page may need a real browser (only works where Playwright is installed)
+            listings = parser(fetch_html(url, use_browser=True), url)
+        except Exception:
+            pass
+    return listings
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def page_text(url):
+    try:
+        return BeautifulSoup(fetch_html(url), "html.parser").get_text(" ", strip=True).lower()
+    except Exception:
+        return ""
+
+
+def amenity_tags(text):
+    t = text.lower()
+    return [name for name, words in AMENITIES.items() if any(w in t for w in words)]
+
+
+# ---------- sidebar: settings ----------
+with st.sidebar:
+    st.header("Your search")
+    sites_text = st.text_area(
+        "Sites to check (one link per line)",
+        value=qp_get("sites", DEFAULT_SITES.replace("\n", "|")).replace("|", "\n"),
+        height=180,
+        help="Paste the listings page of a property manager or apartment building. "
+             "AppFolio pages (name.appfolio.com/listings) work best.",
+    )
+    max_rent = st.number_input("Max rent ($)", min_value=0, step=50, value=int(qp_get("max_rent", 2600)))
+    min_beds = st.selectbox("Min bedrooms", [0, 1, 2, 3, 4], index=int(qp_get("min_beds", 1)),
+                            format_func=lambda b: "Studio+" if b == 0 else f"{b}+")
+    zips = st.text_input("Zip codes (comma separated)", value=qp_get("zips", "92109, 92117, 92110, 92111"))
+    areas = st.text_input("Neighborhoods (comma separated)",
+                          value=qp_get("areas", "Pacific Beach, Clairemont, Bay Ho, Bay Park"),
+                          help="A listing matches if it mentions any of these zip codes or neighborhoods. "
+                               "Leave both blank to see everything.")
+    must_have = st.multiselect("Must have", list(AMENITIES), default=qp_list("must", []),
+                               help="Based on words in the listing, so double-check the listing itself.")
+    check_details = st.checkbox("Look inside each listing for amenities (slower, more accurate)",
+                                value=qp_get("details", "1") == "1")
+    search = st.button("Search", type="primary", use_container_width=True)
+
+    # save settings in the link so a bookmark keeps them
+    st.query_params.update({
+        "sites": "|".join(u.strip() for u in sites_text.splitlines() if u.strip()),
+        "max_rent": str(max_rent), "min_beds": str(min_beds), "zips": zips, "areas": areas,
+        "must": "|".join(must_have), "details": "1" if check_details else "0",
+    })
+    st.caption("Tip: bookmark this page after searching. Your settings are saved in the link.")
+
+
+# ---------- main ----------
+st.title("🏠 Apartment Finder")
+st.write("Enter your sites and filters on the left, then click **Search**.")
+
+if search:
+    sites = [u.strip() for u in sites_text.splitlines() if u.strip()]
+    all_listings, problems = [], []
+    progress = st.progress(0.0, text="Checking sites…")
+    for i, url in enumerate(sites):
+        progress.progress(i / len(sites), text=f"Checking {url}")
+        try:
+            found = scrape_site(url)
+            if not found:
+                problems.append(f"{url}: no listings found (the site may load listings in a way this app can't read)")
+            for l in found:
+                l = dict(l, site=url)
+                all_listings.append(l)
+        except Exception as e:
+            problems.append(f"{url}: couldn't load ({e})")
+    progress.empty()
+    st.session_state["listings"] = all_listings
+    st.session_state["problems"] = problems
+
+listings = st.session_state.get("listings")
+if listings is None:
+    st.stop()
+
+zip_list = [z.strip() for z in zips.split(",") if z.strip()]
+area_list = [a.strip().lower() for a in areas.split(",") if a.strip()]
+
+def in_area(text):
+    if not zip_list and not area_list:
+        return True
+    t = text.lower()
+    return any(z in t for z in zip_list) or any(a in t for a in area_list)
+
+base = [
+    l for l in listings
+    if l["rent"] is not None and l["rent"] <= max_rent
+    and (l["beds"] is None or l["beds"] >= min_beds)
+    and in_area(l["text"])
+]
+
+rows = []
+detail_bar = st.progress(0.0, text="Checking listing details…") if (check_details and base) else None
+for i, l in enumerate(base):
+    text = l["text"]
+    if check_details and l["link"] != l["site"]:
+        text += " " + page_text(l["link"])
+        if detail_bar:
+            detail_bar.progress((i + 1) / len(base), text="Checking listing details…")
+    tags = amenity_tags(text)
+    if all(m in tags for m in must_have):
+        rows.append({
+            "Rent": l["rent"],
+            "Beds": "?" if l["beds"] is None else ("Studio" if l["beds"] == 0 else f"{l['beds']:g}"),
+            "Baths": "" if l["baths"] is None else f"{l['baths']:g}",
+            "Has": ", ".join(tags),
+            "Listing": l["summary"],
+            "Link": l["link"],
+            "Source": l["site"].split("/")[2],
+        })
+if detail_bar:
+    detail_bar.empty()
+
+st.subheader(f"{len(rows)} match{'es' if len(rows) != 1 else ''}")
+st.caption(f"Out of {len(listings)} listings found across your sites. Amenities are based on words in each "
+           "listing, so confirm on the listing page.")
+
+if rows:
+    df = pd.DataFrame(rows).sort_values("Rent")
+    st.dataframe(
+        df, hide_index=True, use_container_width=True,
+        column_config={
+            "Rent": st.column_config.NumberColumn(format="$%d"),
+            "Link": st.column_config.LinkColumn("Link", display_text="Open"),
+            "Listing": st.column_config.TextColumn(width="large"),
+        },
+    )
+    st.download_button("Download as spreadsheet (CSV)", df.to_csv(index=False), "apartment_matches.csv", "text/csv")
+
+problems = st.session_state.get("problems", [])
+if problems:
+    with st.expander(f"{len(problems)} site(s) to check by hand"):
+        for p in problems:
+            st.write("- " + p)
+
+st.caption("Zillow and HotPads aren't searchable here. Use their saved-search email alerts.")
