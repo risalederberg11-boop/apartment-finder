@@ -28,7 +28,10 @@ https://torreypinestemp.appfolio.com/listings
 https://diamondapts.appfolio.com/listings
 https://listings.cal-prop.com/RMOXtraListing/Listing
 https://showmojo.com/eaf9bf40ad/l
-https://delsolpm.managebuilding.com/Resident/public/rentals"""
+https://delsolpm.managebuilding.com/Resident/public/rentals
+https://goodlifepm.appfolio.com/listings
+https://www.pennyrealty.com/san-diego-homes-for-rent
+https://sunsetgold.appfolio.com/listings"""
 
 st.set_page_config(page_title="Apartment Finder", page_icon="🏠", layout="wide")
 

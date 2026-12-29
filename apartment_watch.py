@@ -35,9 +35,9 @@ HEADERS = {
 PRICE_RE = re.compile(r"\$\s?(\d{1,2},?\d{3})(?!\d)")
 RENT_LABEL_RE = re.compile(r"\brent\b\D{0,15}?(\d{1,2},?\d{3})(?:\.\d\d)?(?!\d)", re.I)
 BEDS_RE = re.compile(r"(?<![\d\-.])(\d(?:\.\d)?)\s*(?:bd|bed|beds|bedroom|bedrooms|br)\b", re.I)
-BEDS_LABEL_RE = re.compile(r"\b(?:bedrooms?|beds?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
+BEDS_LABEL_RE = re.compile(r"\b(?:bedrooms?|beds?)\b\s*:?\s*(\d(?:\.\d)?)(?![\d,])", re.I)
 BATHS_RE = re.compile(r"(?i:(?<!bedrooms )(?<!bedroom ))(?<![\d\-.])(\d(?:\.\d)?)\s*(?:ba|bath|baths|bathroom|bathrooms)\b", re.I)
-BATHS_LABEL_RE = re.compile(r"\b(?:bathrooms?|baths?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
+BATHS_LABEL_RE = re.compile(r"\b(?:bathrooms?|baths?)\b\s*:?\s*(\d(?:\.\d{1,2})?)(?![\d,])", re.I)
 SQFT_RE = re.compile(r"(?<![\d,.$])(\d,\d{3}|\d{3,4})\s*(?:sq\.?\s*ft\.?|sqft|square\s*feet|sf)(?!\w)", re.I)
 SQFT_LABEL_RE = re.compile(r"\b(?:sq\.?\s*ft\.?|sqft|square\s*(?:feet|footage))(?!\w)\s*:?\s*(\d,\d{3}|\d{3,4})(?![\d,])", re.I)
 MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
@@ -78,7 +78,7 @@ def parse_numbers(text):
     """Handles both '$2,450 / 2 Beds' and 'Bedrooms 2 ... Rent 2450.00' styles."""
     price = PRICE_RE.search(text) or RENT_LABEL_RE.search(text)
     beds = BEDS_RE.search(text) or BEDS_LABEL_RE.search(text)
-    baths = BATHS_RE.search(text) or BATHS_LABEL_RE.search(text)
+    baths = BATHS_LABEL_RE.search(text) or BATHS_RE.search(text)
     sqft = SQFT_RE.search(text) or SQFT_LABEL_RE.search(text)
     avail = AVAIL_RE.search(text)
     return {
