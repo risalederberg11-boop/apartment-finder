@@ -161,6 +161,8 @@ for i, l in enumerate(base):
             "Rent": l["rent"],
             "Beds": "?" if l["beds"] is None else ("Studio" if l["beds"] == 0 else f"{l['beds']:g}"),
             "Baths": "" if l["baths"] is None else f"{l['baths']:g}",
+            "Sq ft": l.get("sqft"),
+            "Available": l.get("available", ""),
             "Has": ", ".join(tags),
             "Listing": l["summary"],
             "Link": l["link"],
@@ -179,6 +181,7 @@ if rows:
         df, hide_index=True, use_container_width=True,
         column_config={
             "Rent": st.column_config.NumberColumn(format="$%d"),
+            "Sq ft": st.column_config.NumberColumn(format="%d"),
             "Link": st.column_config.LinkColumn("Link", display_text="Open"),
             "Listing": st.column_config.TextColumn(width="large"),
         },

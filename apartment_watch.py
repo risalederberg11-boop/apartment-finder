@@ -38,6 +38,16 @@ BEDS_RE = re.compile(r"(?<![\d\-.])(\d(?:\.\d)?)\s*(?:bd|bed|beds|bedroom|bedroo
 BEDS_LABEL_RE = re.compile(r"\b(?:bedrooms?|beds?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
 BATHS_RE = re.compile(r"(?i:(?<!bedrooms )(?<!bedroom ))(?<![\d\-.])(\d(?:\.\d)?)\s*(?:ba|bath|baths|bathroom|bathrooms)\b", re.I)
 BATHS_LABEL_RE = re.compile(r"\b(?:bathrooms?|baths?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
+SQFT_RE = re.compile(r"(?<![\d,.$])(\d,\d{3}|\d{3,4})\s*(?:sq\.?\s*ft\.?|sqft|square\s*feet|sf)\b", re.I)
+SQFT_LABEL_RE = re.compile(r"\b(?:sq\.?\s*ft\.?|sqft|square\s*(?:feet|footage))(?!\w)\s*:?\s*(\d,\d{3}|\d{3,4})(?![\d,])", re.I)
+MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+AVAIL_RE = re.compile(
+    r"\b(?:available|avail\.?|move[\s-]*in(?:\s*date)?|date\s*available)\b\s*(?:on|from|starting)?\s*:?\s*"
+    r"(now|immediately|today|"
+    r"\d{1,2}/\d{1,2}(?:/\d{2,4})?|"
+    r"" + MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?)",
+    re.I,
+)
 STUDIO_RE = re.compile(r"\bstudio\b", re.I)
 
 
@@ -69,10 +79,14 @@ def parse_numbers(text):
     price = PRICE_RE.search(text) or RENT_LABEL_RE.search(text)
     beds = BEDS_RE.search(text) or BEDS_LABEL_RE.search(text)
     baths = BATHS_RE.search(text) or BATHS_LABEL_RE.search(text)
+    sqft = SQFT_RE.search(text) or SQFT_LABEL_RE.search(text)
+    avail = AVAIL_RE.search(text)
     return {
         "rent": int(price.group(1).replace(",", "")) if price else None,
         "beds": 0.0 if (not beds and STUDIO_RE.search(text)) else (float(beds.group(1)) if beds else None),
         "baths": float(baths.group(1)) if baths else None,
+        "sqft": int(sqft.group(1).replace(",", "")) if sqft else None,
+        "available": avail.group(1).strip().capitalize() if avail else "",
     }
 
 
@@ -221,14 +235,16 @@ def main():
         for l in results:
             beds = "?" if l["beds"] is None else ("studio" if l["beds"] == 0 else f"{l['beds']:g} bd")
             tags = ", ".join(l["tags"]) or "none found (check listing)"
-            print(f"- {l['site']}: ${l['rent']:,} | {beds}\n  {l['summary']}\n  Has: {tags}\n  {l['link']}\n")
+            sq = f" | {l['sqft']:,} sq ft" if l.get("sqft") else ""
+            sq += f" | available {l['available']}" if l.get("available") else ""
+            print(f"- {l['site']}: ${l['rent']:,} | {beds}{sq}\n  {l['summary']}\n  Has: {tags}\n  {l['link']}\n")
         new_file = not MATCHES_CSV.exists()
         with MATCHES_CSV.open("a", newline="") as f:
             w = csv.writer(f)
             if new_file:
-                w.writerow(["date", "site", "rent", "beds", "baths", "has", "summary", "link"])
+                w.writerow(["date", "site", "rent", "beds", "baths", "sqft", "available", "has", "summary", "link"])
             for l in results:
-                w.writerow([date.today(), l["site"], l["rent"], l["beds"], l["baths"],
+                w.writerow([date.today(), l["site"], l["rent"], l["beds"], l["baths"], l.get("sqft"), l.get("available"),
                             "; ".join(l["tags"]), l["summary"], l["link"]])
     else:
         print("No new matches today.")
