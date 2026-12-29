@@ -24,10 +24,11 @@ AMENITIES = {
 }
 
 DEFAULT_SITES = """https://hobanmanagement.appfolio.com/listings
-https://www.diamondapartmentspb.com/vacancies
+https://torreypinestemp.appfolio.com/listings
+https://diamondapts.appfolio.com/listings
 https://listings.cal-prop.com/RMOXtraListing/Listing
 https://showmojo.com/eaf9bf40ad/l
-https://delsolpm.com/"""
+https://delsolpm.managebuilding.com/Resident/public/rentals"""
 
 st.set_page_config(page_title="Apartment Finder", page_icon="🏠", layout="wide")
 

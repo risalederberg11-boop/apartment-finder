@@ -117,7 +117,9 @@ def parse_generic(html, url):
     out = []
     for b in blocks:
         text = b.get_text(" ", strip=True)
-        a = b.find("a", href=re.compile(r"^(?!#|tel:|mailto:|javascript:)")) or b.find_parent("a", href=True)
+        a = (b if b.name == "a" and b.get("href") else None) \
+            or b.find("a", href=re.compile(r"^(?!#|tel:|mailto:|javascript:)")) \
+            or b.find_parent("a", href=True)
         link = urljoin(url, a["href"]) if a else url
         out.append({"link": link, "summary": text[:140], "text": text, **parse_numbers(text)})
     return out
