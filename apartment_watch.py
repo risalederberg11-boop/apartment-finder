@@ -38,7 +38,7 @@ BEDS_RE = re.compile(r"(?<![\d\-.])(\d(?:\.\d)?)\s*(?:bd|bed|beds|bedroom|bedroo
 BEDS_LABEL_RE = re.compile(r"\b(?:bedrooms?|beds?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
 BATHS_RE = re.compile(r"(?i:(?<!bedrooms )(?<!bedroom ))(?<![\d\-.])(\d(?:\.\d)?)\s*(?:ba|bath|baths|bathroom|bathrooms)\b", re.I)
 BATHS_LABEL_RE = re.compile(r"\b(?:bathrooms?|baths?)\b\s*:?\s*(\d+(?:\.\d)?)", re.I)
-SQFT_RE = re.compile(r"(?<![\d,.$])(\d,\d{3}|\d{3,4})\s*(?:sq\.?\s*ft\.?|sqft|square\s*feet|sf)\b", re.I)
+SQFT_RE = re.compile(r"(?<![\d,.$])(\d,\d{3}|\d{3,4})\s*(?:sq\.?\s*ft\.?|sqft|square\s*feet|sf)(?!\w)", re.I)
 SQFT_LABEL_RE = re.compile(r"\b(?:sq\.?\s*ft\.?|sqft|square\s*(?:feet|footage))(?!\w)\s*:?\s*(\d,\d{3}|\d{3,4})(?![\d,])", re.I)
 MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
 AVAIL_RE = re.compile(
@@ -211,7 +211,11 @@ def main():
                 continue
             text = l["text"]
             if config.get("check_detail_pages") and l["link"] != site["url"]:
-                text += " " + detail_text(l["link"], use_browser)
+                dtext = detail_text(l["link"], use_browser)
+                text += " " + dtext
+                extra = parse_numbers(dtext)
+                l["sqft"] = l.get("sqft") or extra["sqft"]
+                l["available"] = l.get("available") or extra["available"]
                 time.sleep(1)
             l["tags"] = nice_to_have_tags(text, c)
             l["site"] = site["name"]

@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 from bs4 import BeautifulSoup
 
-from apartment_watch import fetch_html, parse_appfolio, parse_generic
+from apartment_watch import fetch_html, parse_appfolio, parse_generic, parse_numbers
 
 AMENITIES = {
     "Outdoor space": ["patio", "balcony", "yard", "deck", "outdoor", "porch", "garden", "rooftop"],
@@ -152,7 +152,10 @@ detail_bar = st.progress(0.0, text="Checking listing details…") if (check_deta
 for i, l in enumerate(base):
     text = l["text"]
     if check_details and l["link"] != l["site"]:
-        text += " " + page_text(l["link"])
+        dtext = page_text(l["link"])
+        text += " " + dtext
+        extra = parse_numbers(dtext)
+        l = dict(l, sqft=l.get("sqft") or extra["sqft"], available=l.get("available") or extra["available"])
         if detail_bar:
             detail_bar.progress((i + 1) / len(base), text="Checking listing details…")
     tags = amenity_tags(text)
