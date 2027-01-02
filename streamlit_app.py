@@ -183,10 +183,12 @@ if detail_bar:
 # ---------- Yes / No marks (saved in the page link, like the other settings) ----------
 yes_ids = set(qp_list("yes", []))
 no_ids = set(qp_list("no", []))
+maybe_ids = set(qp_list("maybe", []))
 show_no = st.toggle("Show listings marked No", value=False)
 
 for r in rows:
-    r["Decision"] = "Yes" if r["id"] in yes_ids else ("No" if r["id"] in no_ids else "")
+    r["Decision"] = ("Yes" if r["id"] in yes_ids else "Maybe" if r["id"] in maybe_ids
+                     else "No" if r["id"] in no_ids else "")
 visible = [r for r in rows if show_no or r["Decision"] != "No"]
 hidden_count = len(rows) - len(visible)
 
@@ -194,14 +196,14 @@ st.subheader(f"{len(visible)} match{'es' if len(visible) != 1 else ''}")
 st.caption(
     f"Out of {len(listings)} listings found across your sites"
     + (f"; {hidden_count} marked No and hidden" if hidden_count else "")
-    + ". Mark a listing Yes or No in the Decision column. No hides it from future searches. "
+    + ". Mark a listing Yes, Maybe or No in the Decision column. No hides it from future searches. "
     "Amenities are based on words in each listing, so confirm on the listing page."
 )
 
 if visible:
     df = pd.DataFrame(visible)
     # Yes first, then unmarked, then No; cheapest first within each group
-    df["_order"] = df["Decision"].map({"Yes": 0, "": 1, "No": 2})
+    df["_order"] = df["Decision"].map({"Yes": 0, "Maybe": 1, "": 2, "No": 3})
     df = df.sort_values(["_order", "Rent"]).drop(columns="_order").reset_index(drop=True)
     columns = ["Decision", "Rent", "Beds", "Baths", "Sq ft", "Available", "Has", "Listing", "Link", "Source"]
     edited = st.data_editor(
@@ -209,7 +211,7 @@ if visible:
         column_order=columns,
         disabled=[c for c in df.columns if c != "Decision"],
         column_config={
-            "Decision": st.column_config.SelectboxColumn("Decision", options=["", "Yes", "No"], width="small"),
+            "Decision": st.column_config.SelectboxColumn("Decision", options=["", "Yes", "Maybe", "No"], width="small"),
             "Rent": st.column_config.NumberColumn(format="$%d"),
             "Sq ft": st.column_config.NumberColumn(format="%d"),
             "Link": st.column_config.LinkColumn("Link", display_text="Open"),
@@ -223,24 +225,28 @@ if visible:
             changed = True
             yes_ids.discard(after.id)
             no_ids.discard(after.id)
+            maybe_ids.discard(after.id)
             if after.Decision == "Yes":
                 yes_ids.add(after.id)
+            elif after.Decision == "Maybe":
+                maybe_ids.add(after.id)
             elif after.Decision == "No":
                 no_ids.add(after.id)
     if changed:
-        st.query_params.update({"yes": "|".join(sorted(yes_ids)), "no": "|".join(sorted(no_ids))})
+        st.query_params.update({"yes": "|".join(sorted(yes_ids)), "no": "|".join(sorted(no_ids)),
+                                "maybe": "|".join(sorted(maybe_ids))})
         st.session_state.pop("results_table", None)  # clear table edits so rows don't shift after rerun
         st.rerun()
 
     st.download_button("Download as spreadsheet (CSV)", df[columns].to_csv(index=False),
                        "apartment_matches.csv", "text/csv")
 
-if yes_ids or no_ids:
-    if st.button("Clear all Yes/No marks"):
-        st.query_params.update({"yes": "", "no": ""})
+if yes_ids or no_ids or maybe_ids:
+    if st.button("Clear all Yes/Maybe/No marks"):
+        st.query_params.update({"yes": "", "no": "", "maybe": ""})
         st.session_state.pop("results_table", None)
         st.rerun()
-st.caption("Your Yes/No marks are saved in this page's link. Bookmark the page again after marking "
+st.caption("Your Yes/Maybe/No marks are saved in this page's link. Bookmark the page again after marking "
            "so the bookmark keeps them.")
 
 problems = st.session_state.get("problems", [])
