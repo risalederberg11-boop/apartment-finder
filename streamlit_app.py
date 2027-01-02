@@ -6,6 +6,7 @@ the page keeps them.
 
 Run locally:   streamlit run streamlit_app.py
 """
+import hashlib
 import time
 
 import pandas as pd
@@ -163,7 +164,9 @@ for i, l in enumerate(base):
             detail_bar.progress((i + 1) / len(base), text="Checking listing details…")
     tags = amenity_tags(text)
     if all(m in tags for m in must_have):
+        key_src = l["link"] if l["link"] != l["site"] else l["site"] + l["summary"]
         rows.append({
+            "id": hashlib.md5(key_src.encode()).hexdigest()[:8],
             "Rent": l["rent"],
             "Beds": "?" if l["beds"] is None else ("Studio" if l["beds"] == 0 else f"{l['beds']:g}"),
             "Baths": "" if l["baths"] is None else f"{l['baths']:g}",
@@ -177,22 +180,68 @@ for i, l in enumerate(base):
 if detail_bar:
     detail_bar.empty()
 
-st.subheader(f"{len(rows)} match{'es' if len(rows) != 1 else ''}")
-st.caption(f"Out of {len(listings)} listings found across your sites. Amenities are based on words in each "
-           "listing, so confirm on the listing page.")
+# ---------- Yes / No marks (saved in the page link, like the other settings) ----------
+yes_ids = set(qp_list("yes", []))
+no_ids = set(qp_list("no", []))
+show_no = st.toggle("Show listings marked No", value=False)
 
-if rows:
-    df = pd.DataFrame(rows).sort_values("Rent")
-    st.dataframe(
-        df, hide_index=True, use_container_width=True,
+for r in rows:
+    r["Decision"] = "Yes" if r["id"] in yes_ids else ("No" if r["id"] in no_ids else "")
+visible = [r for r in rows if show_no or r["Decision"] != "No"]
+hidden_count = len(rows) - len(visible)
+
+st.subheader(f"{len(visible)} match{'es' if len(visible) != 1 else ''}")
+st.caption(
+    f"Out of {len(listings)} listings found across your sites"
+    + (f"; {hidden_count} marked No and hidden" if hidden_count else "")
+    + ". Mark a listing Yes or No in the Decision column. No hides it from future searches. "
+    "Amenities are based on words in each listing, so confirm on the listing page."
+)
+
+if visible:
+    df = pd.DataFrame(visible)
+    # Yes first, then unmarked, then No; cheapest first within each group
+    df["_order"] = df["Decision"].map({"Yes": 0, "": 1, "No": 2})
+    df = df.sort_values(["_order", "Rent"]).drop(columns="_order").reset_index(drop=True)
+    columns = ["Decision", "Rent", "Beds", "Baths", "Sq ft", "Available", "Has", "Listing", "Link", "Source"]
+    edited = st.data_editor(
+        df, key="results_table", hide_index=True, use_container_width=True,
+        column_order=columns,
+        disabled=[c for c in df.columns if c != "Decision"],
         column_config={
+            "Decision": st.column_config.SelectboxColumn("Decision", options=["", "Yes", "No"], width="small"),
             "Rent": st.column_config.NumberColumn(format="$%d"),
             "Sq ft": st.column_config.NumberColumn(format="%d"),
             "Link": st.column_config.LinkColumn("Link", display_text="Open"),
             "Listing": st.column_config.TextColumn(width="large"),
         },
     )
-    st.download_button("Download as spreadsheet (CSV)", df.to_csv(index=False), "apartment_matches.csv", "text/csv")
+
+    changed = False
+    for before, after in zip(df.itertuples(), edited.itertuples()):
+        if before.Decision != after.Decision:
+            changed = True
+            yes_ids.discard(after.id)
+            no_ids.discard(after.id)
+            if after.Decision == "Yes":
+                yes_ids.add(after.id)
+            elif after.Decision == "No":
+                no_ids.add(after.id)
+    if changed:
+        st.query_params.update({"yes": "|".join(sorted(yes_ids)), "no": "|".join(sorted(no_ids))})
+        st.session_state.pop("results_table", None)  # clear table edits so rows don't shift after rerun
+        st.rerun()
+
+    st.download_button("Download as spreadsheet (CSV)", df[columns].to_csv(index=False),
+                       "apartment_matches.csv", "text/csv")
+
+if yes_ids or no_ids:
+    if st.button("Clear all Yes/No marks"):
+        st.query_params.update({"yes": "", "no": ""})
+        st.session_state.pop("results_table", None)
+        st.rerun()
+st.caption("Your Yes/No marks are saved in this page's link. Bookmark the page again after marking "
+           "so the bookmark keeps them.")
 
 problems = st.session_state.get("problems", [])
 if problems:
